@@ -1048,6 +1048,7 @@ pub(crate) struct DeferredDraw {
     /// any phase, restored when its prepaint is reused.
     pub(crate) accessed_entities: FxHashSet<EntityId>,
     pub(crate) enclosing_retained: crate::fast::retained::EnclosingRetained,
+    pub(crate) fast_subtree_scale: crate::fast::subtree_scale::State,
 }
 
 pub(crate) struct Frame {
@@ -1302,7 +1303,8 @@ pub struct Window {
     pub(crate) fast_pointer_outside: bool,
     modifiers: Modifiers,
     capslock: Capslock,
-    scale_factor: f32,
+    pub(crate) scale_factor: f32,
+    pub(crate) fast_subtree_scale: crate::fast::subtree_scale::State,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -2510,6 +2512,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            fast_subtree_scale: crate::fast::subtree_scale::State::default(),
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3819,7 +3822,7 @@ impl Window {
     /// The position of the mouse relative to the window.
     pub fn mouse_position(&self) -> Point<Pixels> {
         crate::fast::dependencies::read_pointer(self);
-        self.mouse_position
+        crate::fast::subtree_scale::mouse_position(self)
     }
 
     /// Captures the pointer for the given hitbox. While captured, all mouse move and mouse up
@@ -4378,7 +4381,15 @@ impl Window {
             traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
 
             for deferred_draw_ix in traversal_order {
-                let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
+                let (
+                    element,
+                    parent_node,
+                    current_view,
+                    rem_size,
+                    absolute_offset,
+                    prepaint_range,
+                    fast_subtree_scale,
+                ) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
                         .clone_from(&deferred_draw.element_id_stack);
@@ -4391,6 +4402,7 @@ impl Window {
                         deferred_draw.rem_size,
                         deferred_draw.absolute_offset,
                         deferred_draw.prepaint_range.clone(),
+                        deferred_draw.fast_subtree_scale,
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
@@ -4399,19 +4411,24 @@ impl Window {
                 if let Some(mut element) = element {
                     let recording =
                         crate::fast::retained::begin_deferred_prepaint(self, deferred_draw_ix, cx);
+
                     let content_mask =
                         self.next_frame.deferred_draws[deferred_draw_ix].content_mask;
+
                     let ((), accessed_entities) = cx.detect_accessed_entities(|cx| {
-                        self.with_rendered_view(current_view, |window| {
-                            window.with_rem_size(Some(rem_size), |window| {
-                                window.with_absolute_element_offset(absolute_offset, |window| {
-                                    window.with_content_mask(content_mask, |window| {
-                                        element.prepaint(window, cx);
-                                    });
-                                });
-                            });
+                        self.with_content_mask(content_mask, |window| {
+                            crate::fast::subtree_scale::prepaint_deferred(
+                                window,
+                                &mut element,
+                                current_view,
+                                rem_size,
+                                absolute_offset,
+                                fast_subtree_scale,
+                                cx,
+                            );
                         });
                     });
+
                     crate::fast::retained::finish_deferred(self, recording, cx);
                     self.next_frame.deferred_draws[deferred_draw_ix].accessed_entities =
                         accessed_entities;
@@ -4461,13 +4478,15 @@ impl Window {
                 let enclosing = &deferred_draw.enclosing_retained;
                 let recording = crate::fast::retained::begin_deferred_paint(self, enclosing, cx);
                 let ((), accessed_entities) = cx.detect_accessed_entities(|cx| {
-                    self.with_rendered_view(deferred_draw.current_view, |window| {
-                        window.with_content_mask(content_mask, |window| {
-                            window.with_rem_size(Some(deferred_draw.rem_size), |window| {
-                                element.paint(window, cx);
-                            });
-                        })
-                    })
+                    crate::fast::subtree_scale::paint_deferred(
+                        self,
+                        element,
+                        deferred_draw.current_view,
+                        deferred_draw.rem_size,
+                        content_mask,
+                        deferred_draw.fast_subtree_scale,
+                        cx,
+                    )
                 });
                 crate::fast::retained::finish_deferred(self, recording, cx);
                 deferred_draw.accessed_entities.extend(accessed_entities);
@@ -4550,6 +4569,7 @@ impl Window {
                     paint_range: deferred_draw.paint_range.clone(),
                     accessed_entities: deferred_draw.accessed_entities.clone(),
                     enclosing_retained: crate::fast::retained::EnclosingRetained::default(),
+                    fast_subtree_scale: deferred_draw.fast_subtree_scale,
                 }),
         );
     }
@@ -4777,14 +4797,14 @@ impl Window {
     /// called during the prepaint phase of element drawing.
     pub fn request_autoscroll(&mut self, bounds: Bounds<Pixels>) {
         self.invalidator.debug_assert_prepaint();
-        self.requested_autoscroll = Some(bounds);
+        crate::fast::subtree_scale::request_autoscroll(self, bounds);
     }
 
     /// This method can be called from a containing element such as [`crate::List`] to support the autoscroll behavior
     /// described in [`Self::request_autoscroll`].
     pub fn take_autoscroll(&mut self) -> Option<Bounds<Pixels>> {
         self.invalidator.debug_assert_prepaint();
-        self.requested_autoscroll.take()
+        crate::fast::subtree_scale::take_autoscroll(self)
     }
 
     /// Asynchronously load an asset, if the asset hasn't finished loading this will return None.
@@ -5039,6 +5059,7 @@ impl Window {
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
             enclosing_retained: crate::fast::retained::enclosing_retained(self),
+            fast_subtree_scale: self.fast_subtree_scale,
         });
     }
 
@@ -5792,7 +5813,7 @@ impl Window {
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
         let rem_size = self.rem_size();
-        let scale_factor = self.scale_factor();
+        let scale_factor = crate::fast::subtree_scale::layout_scale(self);
 
         let fast_key = crate::fast::layout_key::layout_key(self);
         self.layout_engine.as_mut().unwrap().request_layout(
@@ -5883,7 +5904,7 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let rem_size = self.rem_size();
-        let scale_factor = self.scale_factor();
+        let scale_factor = crate::fast::subtree_scale::layout_scale(self);
         let fast_key = crate::fast::layout_key::layout_key(self);
         self.layout_engine.as_mut().unwrap().request_keyed_measure(
             fast_key,
@@ -5928,7 +5949,7 @@ impl Window {
     pub fn layout_bounds(&mut self, layout_id: LayoutId) -> Bounds<Pixels> {
         self.invalidator.debug_assert_prepaint();
 
-        let scale_factor = self.scale_factor();
+        let scale_factor = crate::fast::subtree_scale::layout_scale(self);
         let mut bounds = self
             .layout_engine
             .as_mut()
@@ -5957,7 +5978,7 @@ impl Window {
             content_mask,
             behavior,
         };
-        self.next_frame.hitboxes.push(hitbox.clone());
+        crate::fast::subtree_scale::store_hitbox(self, hitbox.clone());
         crate::fast::composition::record_input(self, id);
         hitbox
     }
@@ -6048,14 +6069,7 @@ impl Window {
         input_handler: impl InputHandler,
         cx: &App,
     ) {
-        self.invalidator.debug_assert_paint();
-
-        if focus_handle.is_focused(self) {
-            let cx = self.to_async(cx);
-            self.next_frame.input_handlers.push(Some(
-                PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
-            ));
-        }
+        crate::fast::subtree_scale::handle_input(self, focus_handle, input_handler, cx);
     }
 
     /// Notifies native text services that the focused component's text changed.
@@ -6111,10 +6125,18 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        let fast_scale_factor = self.fast_subtree_scale.factor;
         self.next_frame.mouse_listeners.push(Some(Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
+                    crate::fast::subtree_scale::dispatch(
+                        event,
+                        phase,
+                        window,
+                        cx,
+                        fast_scale_factor,
+                        &mut listener,
+                    )
                 }
             },
         )));

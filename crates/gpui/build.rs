@@ -4,7 +4,7 @@
 #[path = "src/fast/windows_manifest.rs"]
 mod fast_manifest;
 
-fn main() {
+pub(crate) fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(gles)");
 

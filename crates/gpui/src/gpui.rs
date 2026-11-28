@@ -373,3 +373,6 @@ pub struct GpuSpecs {
     /// Further information about the driver, as reported by Vulkan.
     pub driver_info: String,
 }
+
+pub use fast::subtree_scale::scaled;
+pub use fast::subtree_scale::ScaledElement;

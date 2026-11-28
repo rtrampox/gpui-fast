@@ -51,3 +51,5 @@ pub(crate) mod truncation;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod subtree_scale;

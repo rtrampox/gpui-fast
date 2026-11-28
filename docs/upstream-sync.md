@@ -56,7 +56,7 @@ only hold the hooks that call into it.
    from `gpui.rs` one item at a time:
    `#[cfg(any(test, feature = "test-support"))] pub use fast::stats::LayoutStats;`.
 
-   The one deliberate exception is `fast::dynamic_textures` (longbridge/gpui-fast#86):
+   One deliberate exception is `fast::dynamic_textures` (longbridge/gpui-fast#86):
    content that changes every frame — video, remote desktop — needs an app-visible
    mutable texture, and upstream offers nothing of the kind; without one, each
    frame reallocates atlas tiles and invalidates the glyphs sharing them. The
@@ -98,6 +98,14 @@ only hold the hooks that call into it.
    content mask within the viewport of the layer being painted, as hitboxes
    are clipped (`fast::layers::input::hitbox_mask`), and the content mask
    outside one. Only elements that call it are clipped.
+   This application fork also exports `scaled` and `ScaledElement` from
+   `fast::subtree_scale`: dialog entrances require scaling GPUI-drawn descendants
+   together without changing layout. Uniform positive scaling reuses paint
+   density, while layout keeps the display density; hit testing, pointer events,
+   accessibility, text-input geometry and deferred drawing carry the transform.
+   Retained scroll-layer composition is bypassed inside a scaled scope. This
+   does not transform native child windows, or provide rotation, skew or a
+   configurable transform origin.
 6. **New files only inside `fast/`, or in our own crates** such as
    `crates/gpui_perf` (benchmarks, examples and the frame-measuring app) and
    `compat/` (the `gpui-pre-*` stand-ins GPUI Kit applications patch in).

@@ -158,6 +158,7 @@ pub(crate) enum PaintStatus {
 /// place it was drawn in and what it inherited there.
 #[derive(Clone, PartialEq)]
 pub(crate) struct RetainedContext {
+    pub(crate) subtree_scale: f32,
     pub(crate) composition_surface: Option<crate::fast::composition::CompositionSurfaceId>,
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) content_mask: ContentMask<Pixels>,
@@ -660,15 +661,17 @@ impl Window {
     /// drawn at `bounds` just as it was.
     pub(crate) fn retained_context_matches(&self, previous: usize, bounds: Bounds<Pixels>) -> bool {
         let context = &self.rendered_frame.retained.records[previous].context;
+
         !crate::fast::layers::paint::inside_layer(self)
             && !self.fonts_stale()
+            && context.subtree_scale == self.fast_subtree_scale.factor
             && context.bounds == bounds
             && context.opacity == self.element_opacity
             && context.content_mask == self.content_mask()
             && context.text_style == self.text_style()
             && context.composition_surface == crate::fast::composition::input_surface(self)
     }
-
+ 
     /// Lays out the view last frame's record `previous` stands for as it was
     /// laid out then, without building it, if it can be: its content left
     /// every node it was laid out with, and inherits what it did.
@@ -962,6 +965,7 @@ impl Window {
                 paint: PaintStatus::Unpainted,
                 nested: 0,
                 context: Rc::new(RetainedContext {
+                    subtree_scale: 1.,
                     composition_surface: None,
                     bounds: Bounds::default(),
                     content_mask: ContentMask::default(),
@@ -1032,6 +1036,7 @@ impl Window {
             };
         }
         let context = RetainedContext {
+            subtree_scale: self.fast_subtree_scale.factor,
             composition_surface: crate::fast::composition::input_surface(self),
             bounds,
             content_mask: self.content_mask(),

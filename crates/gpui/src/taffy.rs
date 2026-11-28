@@ -497,7 +497,7 @@ impl TaffyLayoutEngine {
             }
         }
 
-        let scale_factor = window.scale_factor();
+        let scale_factor = crate::fast::subtree_scale::layout_scale(window);
 
         let transform = |v: AvailableSpace| match v {
             AvailableSpace::Definite(pixels) => {

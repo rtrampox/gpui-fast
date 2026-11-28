@@ -173,7 +173,7 @@ fn begin_scrolling_children(
         scroll_offset,
         without_layer: false,
     };
-    if !COMPILED {
+    if !COMPILED || window.fast_subtree_scale.factor != 1. {
         return bypass;
     }
     let Some(id) = id else {
