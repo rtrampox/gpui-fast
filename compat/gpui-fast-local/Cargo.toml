@@ -1,9 +1,9 @@
-# Local compatibility manifest based on the published gpui-fast 0.1.19 manifest.
+# Local compatibility manifest based on the published gpui-fast 0.1.20 manifest.
 
 [package]
 edition = "2024"
 name = "gpui-fast"
-version = "0.1.19"
+version = "0.1.20"
 authors = [
     "Nathan Sobo <nathan@zed.dev>",
     "Longbridge",
@@ -26,7 +26,7 @@ autotests = false
 autobenches = false
 description = "gpui: GPUI with gpui-fast rendering and layout optimizations"
 homepage = "https://github.com/longbridge/gpui-fast"
-documentation = "https://docs.rs/gpui-fast/0.1.19/gpui/"
+documentation = "https://docs.rs/gpui-fast/0.1.20/gpui/"
 readme = "../../crates/gpui/README.md"
 keywords = [
     "desktop",
